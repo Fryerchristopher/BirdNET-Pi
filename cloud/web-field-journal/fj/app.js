@@ -18,10 +18,14 @@ export const plural = (n, s, p = s + 's') => `${n} ${n === 1 ? s : p}`;
 
 // ---- API ------------------------------------------------------------------------
 const cache = new Map();
-export async function api(path, { ttl = 0 } = {}) {
+// A request that hangs gives up after `timeout` ms, so nothing waits on "Loading" forever.
+export async function api(path, { ttl = 0, timeout = 12_000 } = {}) {
   const hit = cache.get(path);
   if (hit && Date.now() - hit.t < ttl) return hit.v;
-  const res = await fetch(path);
+  let res;
+  try { res = await fetch(path, { signal: AbortSignal.timeout?.(timeout) }); } catch (e) {
+    throw Object.assign(new Error(e?.name === 'TimeoutError' ? 'The server took too long to answer' : 'The server could not be reached'), { status: 0, timeout: e?.name === 'TimeoutError' });
+  }
   const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
   if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { status: res.status });
   cache.set(path, { t: Date.now(), v: body });
