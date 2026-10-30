@@ -218,6 +218,45 @@ async function bestClip(db: D1Database, station: string, sci: string, from?: str
   return r ? clipRow(r) : null;
 }
 
+// ---- the This Week hero -------------------------------------------------------------
+// The hero is the most heard bird of the last two hours, so it changes through the day.
+// A bird in HERO_REST may not hold it two slots running: the day is cut into two-hour
+// slots (00-02, 02-04, ... station time), and if it was the hero of the previous slot,
+// the runner-up takes this one. The Red-breasted Nuthatch out-calls everything else
+// here most days and would otherwise hold the spot all morning.
+const HERO_REST = new Set(['Sitta canadensis']);
+type Ranked = { sci_name: string; n: number }[];
+
+function pickHero(ranked: Ranked, prev: string | null) {
+  const [top, next] = ranked;
+  if (!top) return null;
+  return HERO_REST.has(top.sci_name) && top.sci_name === prev && next ? next : top;
+}
+
+/** Most heard bird of the last two hours, after the rest rule. Null when nothing was heard. */
+async function recentHero(db: D1Database, station: string, today: string, now: string) {
+  const [hh, mm, ss] = now.split(':').map(Number);
+  const slotStart = Math.floor(hh / 2) * 2;
+  // Earlier slots today, from the hourly rollup, to know who held the previous one.
+  const earlier = await db
+    .prepare('SELECT hour / 2 * 2 AS slot, sci_name, SUM(n) AS n FROM hourly_counts WHERE station_id = ? AND date = ? AND hour < ? GROUP BY slot, sci_name ORDER BY slot, n DESC, sci_name')
+    .bind(station, today, slotStart)
+    .all<{ slot: number; sci_name: string; n: number }>();
+  const slots = new Map<number, Ranked>();
+  for (const r of earlier.results) (slots.get(r.slot) ?? slots.set(r.slot, []).get(r.slot)!).push(r);
+  let prev: string | null = null;
+  for (let s = 0; s < slotStart; s += 2) prev = pickHero(slots.get(s) ?? [], prev)?.sci_name ?? null;
+  // The live window is a true two hours back from now, which can reach into yesterday.
+  const back = hh * 3600 + mm * 60 + ss - 7200;
+  const t = (sec: number) => [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map((v) => String(v).padStart(2, '0')).join(':');
+  const binds = back >= 0 ? [today, t(back), today, t(back)] : [addDays(today, -1), t(back + 86400), today, '00:00:00'];
+  const live = await db
+    .prepare('SELECT sci_name, COUNT(*) AS n FROM detections WHERE station_id = ? AND ((date = ? AND time >= ?) OR (date = ? AND time >= ?)) GROUP BY sci_name ORDER BY n DESC, sci_name')
+    .bind(station, ...binds)
+    .all<{ sci_name: string; n: number }>();
+  return pickHero(live.results, prev);
+}
+
 // ---- endpoints --------------------------------------------------------------------
 
 /** Site chrome: settings, station status, today's sun. */
@@ -253,13 +292,14 @@ journal.get('/home', async (c) => {
   const db = c.env.DB;
   const weekFrom = addDays(x.today, -6), weekTo = x.today;
   const lastFrom = addDays(x.today, -13), lastTo = addDays(x.today, -7);
-  const [week, last, todayC, stats, cmp, cond] = await Promise.all([
+  const [week, last, todayC, stats, cmp, cond, recent] = await Promise.all([
     countsIn(db, x.station, weekFrom, weekTo),
     countsIn(db, x.station, lastFrom, lastTo),
     countsIn(db, x.station, x.today, x.today),
     todayStats(db, x.station, x.today),
     comparison(db, x.station, x.today, x.now),
     currentConditions(x.settings.weather_api_url || ''),
+    recentHero(db, x.station, x.today, x.now),
   ]);
   const todayMap = new Map(todayC.map((r) => [r.sci_name, r.n]));
   const lastMap = new Map(last.map((r) => [r.sci_name, r]));
@@ -275,7 +315,11 @@ journal.get('/home', async (c) => {
     };
   }));
   const top = plates[0] ?? null;
-  const heroBest = top ? (await bestClip(db, x.station, top.sci_name, x.today, x.today)) ?? top.best : null;
+  // Hero: the last two hours; overnight, when that is empty, today; before dawn, the week.
+  const basis = recent ? 'recent' : todayC.length ? 'today' : 'week';
+  const heroSci = recent?.sci_name ?? todayC[0]?.sci_name ?? top?.sci_name;
+  const hero = plates.find((p) => p.sci_name === heroSci) ?? top;
+  const heroBest = hero ? (await bestClip(db, x.station, hero.sci_name, x.today, x.today)) ?? hero.best : null;
   const rarest = plates.length ? plates.reduce((a, b) => (b.week < a.week ? b : a)) : null;
   const newThisWeek = week.filter((r) => !lastMap.has(r.sci_name)).map((r) => ({ sci_name: r.sci_name, com_name: r.com_name, slug: slugOf(r.sci_name), first_date: r.first_date }));
   const quiet = last.filter((r) => !weekMap.has(r.sci_name)).map((r) => ({ sci_name: r.sci_name, com_name: r.com_name, last_date: r.last_date }));
@@ -290,7 +334,7 @@ journal.get('/home', async (c) => {
     conditions: cond,
     today_stats: stats,
     comparison: cmp,
-    hero: top ? { ...top, best: heroBest } : null,
+    hero: hero ? { ...hero, best: heroBest, basis, recent: recent && hero.sci_name === recent.sci_name ? recent.n : 0 } : null,
     mosaic: { most: top, runner_up: plates[1] ?? null, rarest },
     plates,
     new_this_week: newThisWeek,

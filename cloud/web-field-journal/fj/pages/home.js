@@ -36,11 +36,11 @@ export async function render(main) {
     <section><h1 class="h1">This week at the station</h1><p class="lede">${esc(site?.tagline || '')}</p></section>
     ${h ? `<section class="hero">
       <div class="hero-l">
-        <div class="label">Most heard this week</div>
+        <div class="label">${{ recent: 'Most heard in the last two hours', today: 'Most heard today' }[h.basis] ?? 'Most heard this week'}</div>
         <div>
           <a class="name h1-big serif" href="/species/${h.slug}">${esc(h.com_name)}</a>
           <div class="sci">${esc(h.sci_name)}</div>
-          <p class="reading">${esc(h.presence)}. ${h.today ? `Heard ${plural(h.today, 'time')} today.` : 'Not heard yet today.'}</p>
+          <p class="reading">${esc(h.presence)}. ${h.recent ? `Heard ${plural(h.recent, 'time')} in the last two hours, ${h.today} today.` : h.today ? `Heard ${plural(h.today, 'time')} today.` : 'Not heard yet today.'}</p>
         </div>
         <div class="hero-clip">
           <div class="specslot"></div>
