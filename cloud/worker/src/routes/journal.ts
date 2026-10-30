@@ -27,7 +27,8 @@ export function edgeTtl(url: URL): number {
   const ageDays = (d: string | null | undefined) => (!d || d === 'today' || !isValidDate(d) ? 0 : (Date.now() - Date.parse(d + 'T00:00:00Z')) / 86_400_000);
   const recent = (d: string | null | undefined) => ageDays(d) < 2;
   if (p === '/site') return 30;
-  if (p === '/home' || p === '/species' || p.startsWith('/species/')) return 120;
+  if (p === '/home') return 60; // This Week polls every minute
+  if (p === '/species' || p.startsWith('/species/')) return 120;
   let m;
   if ((m = p.match(/^\/(?:archive\/)?day\/([^/]+)$/))) return recent(m[1]) ? 60 : 3600;
   if (p === '/clips') return recent(url.searchParams.get('date')) ? 60 : 3600;

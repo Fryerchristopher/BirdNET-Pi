@@ -1,22 +1,11 @@
-import { api, site, el, esc, $, $$, hhmm, pct, plural, longDate, fmtDate, spectrogram, playButton, openRecording, emptyToday, startPage, setStartPage, route } from '../app.js';
+import { api, site, el, esc, $, $$, hhmm, pct, plural, longDate, fmtDate, spectrogram, playButton, openRecording, emptyToday, startPage, setStartPage, route, busy, startPolling } from '../app.js';
 
 const p2 = (n) => String(n).padStart(2, '0');
 
-// Today keeps itself current: every minute, while the tab is visible, it asks for
-// the day again and repaints only what changed. The day API is edge-cached for 60 s,
-// so polling costs D1 about one query a minute however many people are watching.
-const POLL_MS = 60_000;
-let timer = null, onVisible = null;
-function stopPolling() {
-  clearInterval(timer); timer = null;
-  if (onVisible) document.removeEventListener('visibilitychange', onVisible);
-  onVisible = null;
-}
-// Hold an update while a clip plays or a recording is open, so nothing moves under the listener.
-const busy = () => !!$('[data-playing], .scrim');
-
+// Today keeps itself current (startPolling in app.js) and repaints only what changed.
+// The day API is edge-cached for 60 s, so polling costs D1 about one query a minute
+// however many people are watching.
 export async function render(main, { arg: date }) {
-  stopPolling();
   const isDay = !!date;
   main.innerHTML = `<h1 class="h1">${isDay ? esc(longDate(date)) : 'Today'}</h1><p class="today-lede muted">Loading</p>`;
   let d = await api(`/api/v1/journal/day/${date || 'today'}`);
@@ -213,20 +202,15 @@ export async function render(main, { arg: date }) {
   requestAnimationFrame(() => { if (sc.scrollWidth > sc.clientWidth) { const firstH = Math.min(...d.species.flatMap((s) => s.hours.map((n, h) => (n ? h : 99))), 5); const colW = (sc.scrollWidth - parseFloat(getComputedStyle(dg).getPropertyValue('--dg-lead'))) / 24; sc.scrollLeft = Math.max(0, colW * Math.max(0, firstH - 1)); } });
 
   if (!d.is_today) return;
-  async function poll() {
-    if (!stack.isConnected) return stopPolling(); // the reader has moved to another page
-    if (document.hidden || busy()) return;
+  startPolling(stack, async () => {
     let nd;
     try { nd = await api('/api/v1/journal/day/today'); } catch { if (stack.isConnected) setUpdated(true); return; }
     if (!stack.isConnected || busy()) return;
-    if (nd.date !== d.date) { stopPolling(); return route(); } // past midnight: start the new day
+    if (nd.date !== d.date) return route(); // past midnight: start the new day
     const changed = nd.stats.detections !== d.stats.detections || nd.stats.latest_time !== d.stats.latest_time || nd.now_hour !== d.now_hour;
     d = nd;
     if (changed) paint(); else { paintText(); setUpdated(); }
-  }
-  timer = setInterval(poll, POLL_MS);
-  onVisible = () => { if (!document.hidden) poll(); };
-  document.addEventListener('visibilitychange', onVisible);
+  });
 }
 
 function capFirst(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }

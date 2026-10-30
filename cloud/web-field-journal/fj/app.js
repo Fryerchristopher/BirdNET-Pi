@@ -31,6 +31,26 @@ export async function api(path, { ttl = 0, timeout = 12_000 } = {}) {
   cache.set(path, { t: Date.now(), v: body });
   return body;
 }
+// ---- live pages ---------------------------------------------------------------------
+// Today and This Week re-fetch every minute while the tab is visible, and at once when it
+// becomes visible again. One poller runs at a time; the router stops it on every page
+// change. An update is held while a clip plays or a recording is open.
+export const busy = () => !!$('[data-playing], .scrim');
+let poller = null;
+export function stopPolling() {
+  if (!poller) return;
+  clearInterval(poller.iv);
+  document.removeEventListener('visibilitychange', poller.onVis);
+  poller = null;
+}
+export function startPolling(anchor, refresh, ms = 60_000) {
+  stopPolling();
+  const tick = () => { if (!anchor.isConnected) return stopPolling(); if (!document.hidden && !busy()) refresh(); };
+  const onVis = () => { if (!document.hidden) tick(); };
+  poller = { iv: setInterval(tick, ms), onVis };
+  document.addEventListener('visibilitychange', onVis);
+}
+
 export let site = null;
 export async function loadSite() { site = await api('/api/v1/journal/site', { ttl: 30_000 }); return site; }
 
@@ -85,6 +105,7 @@ document.addEventListener('click', (e) => {
 window.addEventListener('popstate', route);
 
 export async function route() {
+  stopPolling();
   stopAll();
   closeDialog();
   const path = location.pathname;
