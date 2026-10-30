@@ -138,7 +138,10 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 500; margin: 0; }
 
 /* ---- photos ----------------------------------------------------------------- */
 .photo { position: relative; border: 1px solid var(--rule); border-radius: 2px; background: var(--surface); overflow: hidden; display: block; padding: 0; width: 100%; }
-.photo img { width: 100%; height: 100%; object-fit: cover; }
+/* Most photos are portrait or square (Flickr search asks for those) and the
+   boxes are mostly landscape; a bird's head sits in the upper third, so crop
+   from there rather than the center. */
+.photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
 .photo.empty { background: var(--conifer); }
 .photo.empty .spec { position: absolute; inset: 14%; width: 72%; height: 72%; }
 .photo .skel { position: absolute; inset: 0; }
