@@ -174,7 +174,8 @@ ingest.post('/purged', async (c) => {
   const b = (await c.req.json().catch(() => null)) as { station?: string; file_names?: string[] } | null;
   if (!b?.file_names) return c.json({ error: 'file_names[] required' }, 400);
   const station = stationOf(b, c);
-  const stmt = c.env.DB.prepare('UPDATE detections SET on_pi = 0 WHERE station_id = ? AND file_name = ?');
+  // Rows already marked are skipped, so a repeated report reads but never rewrites them.
+  const stmt = c.env.DB.prepare('UPDATE detections SET on_pi = 0 WHERE station_id = ? AND file_name = ? AND on_pi != 0');
   const batch = b.file_names.map((f) => stmt.bind(station, f));
   for (let i = 0; i < batch.length; i += 100) await c.env.DB.batch(batch.slice(i, i + 100));
   return c.json({ ok: true, count: b.file_names.length });

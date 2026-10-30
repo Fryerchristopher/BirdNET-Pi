@@ -43,6 +43,8 @@ HOME = os.path.expanduser('~')
 BIRDNET_CONF = '/etc/birdnet/birdnet.conf'
 AGENT_CONF = '/etc/birdnet/cloud_agent.conf'
 STATE_FILE = os.path.join(HOME, 'BirdNET-Pi', 'cloud_agent_state.json')
+# Clips already reported purged. SQLite, not the JSON state: it holds hundreds of thousands of names.
+PURGED_DB = os.path.join(HOME, 'BirdNET-Pi', 'cloud_agent_purged.db')
 SCRIPTS = os.path.join(HOME, 'BirdNET-Pi', 'scripts')
 DB_PATH = os.path.join(SCRIPTS, 'birds.db')
 EXCLUDE_FILE = os.path.join(SCRIPTS, 'disk_check_exclude.txt')
@@ -350,11 +352,21 @@ class Agent:
         with self.db() as c:
             rows = c.execute('SELECT Date, Com_Name, File_Name FROM detections').fetchall()
         gone = [r['File_Name'] for r in rows if not os.path.exists(self.clip_path(r['Date'], r['Com_Name'], r['File_Name']))]
-        for i in range(0, len(gone), 400):
-            self.cloud.post('/ingest/purged', {'file_names': gone[i:i + 400]})
+        # Report only clips not reported before. Each chunk is recorded after the cloud
+        # accepts it, so a failed night is retried in full the next night.
+        with sqlite3.connect(PURGED_DB) as p:
+            p.execute('CREATE TABLE IF NOT EXISTS reported (file_name TEXT PRIMARY KEY)')
+            p.execute('CREATE TEMP TABLE gone (file_name TEXT PRIMARY KEY)')
+            p.executemany('INSERT OR IGNORE INTO gone VALUES (?)', ((f,) for f in gone))
+            new = [r[0] for r in p.execute('SELECT file_name FROM gone EXCEPT SELECT file_name FROM reported')]
+            for i in range(0, len(new), 400):
+                chunk = new[i:i + 400]
+                self.cloud.post('/ingest/purged', {'file_names': chunk})
+                p.executemany('INSERT OR IGNORE INTO reported VALUES (?)', ((f,) for f in chunk))
+                p.commit()
         self.state.d['last_purge_scan'] = today
         self.state.save()
-        log(f'purge scan: {len(gone)} of {len(rows)} clips no longer on disk')
+        log(f'purge scan: {len(gone)} of {len(rows)} clips no longer on disk, {len(new)} newly reported')
 
     # ---- commands --------------------------------------------------------
     def poll_commands(self):
