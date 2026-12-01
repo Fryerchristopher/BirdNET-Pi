@@ -5,6 +5,10 @@ export interface Env {
   ADMIN_AUTH: 'access' | 'token' | 'open';
   ACCESS_AUD: string;
   ACCESS_TEAM_DOMAIN: string;
+  /** Hostname reserved for the Pi agent, e.g. "ingest.example.com". Empty = no dedicated host. */
+  INGEST_HOST?: string;
+  /** /ingest/* on every other hostname: "allow" (default) or "gone" (410). Only read when INGEST_HOST is set. */
+  INGEST_LEGACY?: string;
   INGEST_TOKEN?: string;
   ADMIN_TOKEN?: string;
   FLICKR_API_KEY?: string;

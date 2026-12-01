@@ -13,7 +13,11 @@ name = "birdnet-pi-cloud"
 main = "src/index.ts"
 compatibility_date = "2025-01-15"
 compatibility_flags = ["nodejs_compat"]
-routes = [{ pattern = "birds.dorringtonbirds.com", custom_domain = true }]
+routes = [
+  { pattern = "birds.dorringtonbirds.com", custom_domain = true },
+  # The Pi agent's own hostname, so visitor analytics on the site hostname stay clean.
+  { pattern = "ingest.dorringtonbirds.com", custom_domain = true },
+]
 # Keep the *.workers.dev URL too; wrangler turns it off once routes are set.
 workers_dev = true
 
@@ -59,6 +63,11 @@ ACCESS_TEAM_DOMAIN = ""
 # Leave empty to call api.anthropic.com directly. Turn the feature on with
 # chat_enabled = 1 in Admin > Settings.
 AI_GATEWAY_URL = ""
+# Dedicated hostname for the Pi agent (must also be a route above). It serves
+# /ingest/* only. Empty = /ingest/* is served on every hostname.
+INGEST_HOST = "ingest.dorringtonbirds.com"
+# /ingest/* on the other hostnames: "allow" while agents move over, then "gone" (410).
+INGEST_LEGACY = "allow"
 
 # Secrets (wrangler secret put <NAME>):
 #   INGEST_TOKEN   bearer token the Pi agent presents. Required.

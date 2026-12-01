@@ -29,6 +29,23 @@ app.onError((err, c) => {
   return c.json({ error: 'internal error', detail: String(err?.message ?? err) }, 500);
 });
 
+/**
+ * Optional dedicated ingest hostname (INGEST_HOST), so the Pi agent's traffic
+ * is counted apart from visitors. That host answers /ingest/* and nothing
+ * else. On the other hostnames /ingest/* keeps working until INGEST_LEGACY is
+ * "gone". This only decides which host may serve a path; the bearer check in
+ * routes/ingest.ts still runs on every ingest request.
+ */
+app.use('*', async (c, next) => {
+  const ingestHost = (c.env.INGEST_HOST ?? '').toLowerCase();
+  if (!ingestHost) return next();
+  const url = new URL(c.req.url);
+  const isIngest = url.pathname === '/ingest' || url.pathname.startsWith('/ingest/');
+  if (url.hostname.toLowerCase() === ingestHost) return isIngest ? next() : c.json({ error: 'not found' }, 404);
+  if (isIngest && c.env.INGEST_LEGACY === 'gone') return c.json({ error: 'gone', detail: `ingest moved to https://${ingestHost}` }, 410);
+  return next();
+});
+
 // Public JSON: round station coordinates, drop secrets (admin routes excluded).
 app.use('/api/v1/*', publicJson);
 app.route('/ingest', ingest);
