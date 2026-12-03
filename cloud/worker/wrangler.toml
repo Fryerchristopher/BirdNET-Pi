@@ -67,7 +67,7 @@ AI_GATEWAY_URL = ""
 # /ingest/* only. Empty = /ingest/* is served on every hostname.
 INGEST_HOST = "ingest.dorringtonbirds.com"
 # /ingest/* on the other hostnames: "allow" while agents move over, then "gone" (410).
-INGEST_LEGACY = "allow"
+INGEST_LEGACY = "gone"
 
 # Secrets (wrangler secret put <NAME>):
 #   INGEST_TOKEN   bearer token the Pi agent presents. Required.
