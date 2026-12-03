@@ -151,6 +151,9 @@ class Agent:
         self.upload_media = self.aconf.get('UPLOAD_MEDIA', '1') == '1'
         self.push_interval = int(self.aconf.get('PUSH_INTERVAL', '10'))
         self.heartbeat_interval = int(self.aconf.get('HEARTBEAT_INTERVAL', '60'))
+        # For the purge scan's daily "skipped" line: when this process started, and the last scan error.
+        self.started = datetime.now()
+        self.purge_error = None
 
     # ---- helpers ---------------------------------------------------------
     def db(self):
@@ -346,9 +349,31 @@ class Agent:
 
     # ---- purge detection -------------------------------------------------
     def purge_scan(self):
-        today = datetime.now().strftime('%Y-%m-%d')
-        if self.state.d.get('last_purge_scan') == today or datetime.now().hour != int(self.aconf.get('PURGE_SCAN_HOUR', '4')):
+        """Once a day, during PURGE_SCAN_HOUR. Every day logs one line: the scan's result, or why it was skipped."""
+        now = datetime.now()
+        today = now.strftime('%Y-%m-%d')
+        if self.state.d.get('last_purge_scan') == today:
             return
+        hour = int(self.aconf.get('PURGE_SCAN_HOUR', '4'))
+        if now.hour != hour:
+            if now.hour > hour and self.state.d.get('last_purge_skip') != today:
+                if self.started > now.replace(hour=hour, minute=59, second=59, microsecond=999999):
+                    reason = f'the agent started at {self.started:%H:%M}, after the {hour:02d}:00 hour'
+                elif self.purge_error:
+                    reason = f'the scan failed: {self.purge_error}'
+                else:
+                    reason = f'the agent did not reach the scan during the {hour:02d}:00 hour'
+                self.state.d['last_purge_skip'] = today
+                self.state.save()
+                log(f'purge scan: skipped today, {reason}')
+            return
+        try:
+            self.run_purge_scan(today)
+        except Exception as e:  # noqa: BLE001
+            self.purge_error = repr(e)[:160]
+            raise
+
+    def run_purge_scan(self, today):
         with self.db() as c:
             rows = c.execute('SELECT Date, Com_Name, File_Name FROM detections').fetchall()
         gone = [r['File_Name'] for r in rows if not os.path.exists(self.clip_path(r['Date'], r['Com_Name'], r['File_Name']))]
