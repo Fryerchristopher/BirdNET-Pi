@@ -366,12 +366,15 @@ class Agent:
                 self.state.d['last_purge_skip'] = today
                 self.state.save()
                 log(f'purge scan: skipped today, {reason}')
+                self.purge_error = None  # reported once; tomorrow's line must not repeat it
             return
         try:
             self.run_purge_scan(today)
         except Exception as e:  # noqa: BLE001
             self.purge_error = repr(e)[:160]
             raise
+        # A retry that succeeds wipes the earlier failure, so it can't be blamed for a later skip.
+        self.purge_error = None
 
     def run_purge_scan(self, today):
         with self.db() as c:
